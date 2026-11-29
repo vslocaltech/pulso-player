@@ -15,7 +15,7 @@
 - [ ] Compilar `.apk` e instalar directo por `adb install` en el dispositivo conectado.
 
 ## Próximas mejoras para PC
-- [ ] Publicar release `v0.2.0` en GitHub con temas, vista personalizable y reordenamiento drag & drop.
+- [x] Publicar release `v0.2.0` en GitHub con temas, vista personalizable y reordenamiento drag & drop.
 - [ ] Acento dinámico automático según la carátula de la canción en reproducción.
 - [ ] Visualizador de espectro en tiempo real (FFT) opcional en la barra inferior.
 - [ ] Ecualizador de bandas y letras sincronizadas (`.lrc`).

@@ -56,3 +56,20 @@ cargo build --release
 - `src/ui/`: interfaz nativa en `egui` (`theme`, `appearance`, `covers`, `icons`, `sidebar`, `track_list`, `queue_view`, `player_bar`).
 - `installer/`: Setup Wizard y desinstalador gráfico nativo en Rust.
 - `scripts/build-setup.ps1`: script de compilación y empaquetado de `Pulso-Setup.exe`.
+
+## Roadmap
+
+### Lanzado
+- [x] **v0.1.0 — Base de escritorio:** motor de audio local en Rust (`MP3`/`FLAC`/`WAV`/`OGG`/`M4A`), biblioteca recursiva con carátulas, playlists, cola de reproducción, Windows SMTC e instalador nativo (`Pulso-Setup.exe`).
+- [x] **v0.2.0 — Personalización y UX:** sistema de temas (7 presets WCAG, creador simple/avanzado e importar/exportar `.json`), vistas *Lista* / *Compacta* / *Cuadrícula*, collage 2×2 en playlists y reordenamiento con Drag & Drop.
+
+### Port a Android (Próximo hito)
+- [ ] **Núcleo compartido `pulso-core` en Rust:** biblioteca, lectura de tags (`lofty`), playlists, cola y temas `.json` compilados para Android (incluyendo 32-bit `armeabi-v7a` y 64-bit `arm64-v8a`).
+- [ ] **App nativa ultraliviana (Kotlin + XML Views / `RecyclerView`):** compatible desde **Android 6.0 (`minSdk = 23`)** y diseñada para consumir pocos recursos incluso en dispositivos con ~1.4 GB de RAM (sin WebView ni sobrecarga pesada).
+- [ ] **Reproducción en segundo plano:** `ForegroundService`, controles en notificación / pantalla de bloqueo (`MediaSession`) y decodificación eficiente por hardware.
+
+### Próximas mejoras para PC
+- [ ] Acento dinámico automático según la carátula de la canción en reproducción.
+- [ ] Renombrar playlists y editar portada personalizada de playlist.
+- [ ] Visualizador de espectro en tiempo real (FFT) opcional en la barra inferior.
+- [ ] Ecualizador de bandas y letras sincronizadas (`.lrc`).
