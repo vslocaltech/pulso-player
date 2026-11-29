@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "pulso-setup"
+version = "0.1.0"
+edition = "2024"
+description = "Asistente de instalación nativo en Rust para Pulso"
+
+[dependencies]
+eframe = "0.37"
+rfd = "0.18"
+flate2 = "1.1"
+directories = "6.0"
+
+[build-dependencies]
+flate2 = "1.1"

@@ -1,0 +1,56 @@
+# Pulso — Reproductor de Música Local en Rust
+
+Reproductor de escritorio nativo para Windows escrito **100% en Rust** (sin HTML, sin JS, sin Electron), acompañado de su propio **Setup Wizard** nativo en Rust.
+
+## Descarga rápida (Windows)
+
+Descargá **`Pulso-Setup.exe`** desde la sección [Releases](https://github.com/vslocaltech/pulso-player/releases/latest) y ejecutalo:
+- Instala Pulso sin requerir permisos de administrador (`%LOCALAPPDATA%\Programs\Pulso`).
+- Crea accesos directos opcionales en Escritorio y Menú Inicio.
+- Se registra en *Aplicaciones instaladas* de Windows con desinstalador gráfico integrado.
+
+## Características
+
+- **Motor de audio en Rust puro (`rodio` + `symphonia`):** reproduce `MP3`, `FLAC`, `WAV`, `OGG`, `M4A`/`AAC`, con adelanto/retroceso preciso y respaldo `coarse_seek`.
+- **Biblioteca local (`walkdir` + `lofty`):**
+  - Agregá una o varias carpetas de música y reescaneá en segundo plano sin congelar la interfaz.
+  - Extrae título, artista, álbum, duración, formato y carátulas (embebidas o `cover.jpg`/`folder.jpg` de la carpeta).
+  - Buscador instantáneo y soporte para arrastrar y soltar carpetas o archivos.
+- **Playlists personalizadas y cola de reproducción:** crear/borrar playlists, agregar sin duplicados, reproducir a continuación, reordenar (`↑`/`↓`), `Shuffle` real y repetición (`Sin repetir` / `Repetir todo` / `Repetir una`). Guardado atómico en JSON.
+- **Integración nativa con Windows (SMTC):** teclas multimedia globales del teclado (`Play/Pausa`, `Anterior`, `Siguiente`, `Detener`) y overlay nativo superior izquierdo con metadatos y carátula, incluso con la ventana minimizada.
+
+## Compilar desde código fuente
+
+Requisitos: Rust (`cargo`).
+
+```powershell
+# Ejecutar en modo desarrollo
+cargo run
+
+# Compilar ejecutable optimizado (sin consola en Windows)
+cargo build --release
+
+# Compilar Pulso.exe + generar Pulso-Setup.exe en un solo paso
+.\scripts\build-setup.ps1
+```
+
+## Atajos de teclado
+
+- `Espacio`: Reproducir / Pausar
+- `Ctrl + →`: Siguiente canción
+- `Ctrl + ←`: Canción anterior (o reinicia si pasaron más de 3s)
+- `Ctrl + ↑` / `Ctrl + ↓`: Subir / bajar volumen
+- `M`: Silenciar / reactivar sonido
+- Teclas multimedia del teclado: funcionan globalmente incluso en segundo plano
+
+## Estructura del proyecto
+
+- `src/main.rs`: punto de entrada y ventana nativa (`eframe`).
+- `src/audio.rs`: motor de audio sobre `rodio` / `symphonia`.
+- `src/library.rs`: escáner recursivo de carpetas, metadatos (`lofty`) y carátulas (`image`).
+- `src/media_controls.rs`: integración Windows SMTC (`souvlaki`).
+- `src/queue.rs`: cola de reproducción, shuffle y modos de repetición.
+- `src/storage.rs`: persistencia atómica en JSON.
+- `src/ui/`: interfaz nativa en `egui` (`theme`, `icons`, `sidebar`, `track_list`, `queue_view`, `player_bar`).
+- `installer/`: Setup Wizard y desinstalador gráfico nativo en Rust.
+- `scripts/build-setup.ps1`: script de compilación y empaquetado de `Pulso-Setup.exe`.

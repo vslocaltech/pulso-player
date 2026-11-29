@@ -1,0 +1,19 @@
+[package]
+name = "reproductor"
+version = "0.1.0"
+edition = "2024"
+description = "Reproductor de música local de escritorio 100% en Rust"
+
+[dependencies]
+eframe = "0.37"
+rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
+lofty = "0.25"
+rfd = "0.18"
+walkdir = "2.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+directories = "6.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+rand = "0.10"
+souvlaki = "0.9"
+raw-window-handle = "0.6"

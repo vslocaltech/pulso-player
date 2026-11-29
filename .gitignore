@@ -1,0 +1,8 @@
+/target/
+/installer/target/
+*.exe
+*.pdb
+*.tmp
+reproductor_config.json
+.DS_Store
+Thumbs.db
