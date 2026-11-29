@@ -68,6 +68,95 @@ impl RepeatMode {
     }
 }
 
+/// Estilo de visualización de la biblioteca y playlists.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum LibraryViewMode {
+    /// Lista moderna estilo Spotify / YT Music (con carátula por fila y columnas configurables).
+    #[default]
+    List,
+    /// Lista compacta de alta densidad (sin carátula).
+    Compact,
+    /// Cuadrícula de tarjetas con carátula grande.
+    Grid,
+}
+
+impl LibraryViewMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::List => "Lista",
+            Self::Compact => "Compacta",
+            Self::Grid => "Cuadrícula",
+        }
+    }
+}
+
+/// Criterio de ordenamiento para biblioteca y playlists.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum TrackSortBy {
+    /// En playlists mantiene el orden manual (habilita arrastrar y soltar); en biblioteca ordena por artista.
+    #[default]
+    Manual,
+    Title,
+    Artist,
+    Album,
+    Duration,
+}
+
+impl TrackSortBy {
+    pub fn label(self, is_playlist: bool) -> &'static str {
+        match self {
+            Self::Manual => {
+                if is_playlist {
+                    "Personalizado (arrastrar)"
+                } else {
+                    "Por defecto"
+                }
+            }
+            Self::Title => "Título",
+            Self::Artist => "Artista",
+            Self::Album => "Álbum",
+            Self::Duration => "Duración",
+        }
+    }
+}
+
+/// Preferencias visuales de la biblioteca/playlists (persistidas en `config.json`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LibraryViewSettings {
+    #[serde(default)]
+    pub mode: LibraryViewMode,
+    #[serde(default = "default_true")]
+    pub show_covers: bool,
+    #[serde(default = "default_true")]
+    pub show_album: bool,
+    #[serde(default)]
+    pub show_format: bool,
+    #[serde(default = "default_true")]
+    pub show_duration: bool,
+    #[serde(default)]
+    pub sort_by: TrackSortBy,
+    #[serde(default)]
+    pub sort_descending: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for LibraryViewSettings {
+    fn default() -> Self {
+        Self {
+            mode: LibraryViewMode::List,
+            show_covers: true,
+            show_album: true,
+            show_format: false,
+            show_duration: true,
+            sort_by: TrackSortBy::Manual,
+            sort_descending: false,
+        }
+    }
+}
+
 /// Configuración persistente de la aplicación (guardada en JSON).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -76,6 +165,14 @@ pub struct AppConfig {
     pub volume: f32,
     pub shuffle: bool,
     pub repeat_mode: RepeatMode,
+    #[serde(default = "default_theme_id")]
+    pub theme_id: String,
+    #[serde(default)]
+    pub view_settings: LibraryViewSettings,
+}
+
+fn default_theme_id() -> String {
+    "esmeralda".to_string()
 }
 
 impl Default for AppConfig {
@@ -86,6 +183,8 @@ impl Default for AppConfig {
             volume: 0.8,
             shuffle: false,
             repeat_mode: RepeatMode::Off,
+            theme_id: default_theme_id(),
+            view_settings: LibraryViewSettings::default(),
         }
     }
 }

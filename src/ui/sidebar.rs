@@ -1,5 +1,5 @@
 use crate::models::Playlist;
-use crate::ui::theme;
+use crate::ui::theme::ThemePalette;
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
 use std::path::PathBuf;
 
@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub enum ActiveView {
     Library,
     Queue,
+    Appearance,
     Playlist(usize),
 }
 
@@ -24,6 +25,7 @@ pub enum SidebarAction {
 #[allow(clippy::too_many_arguments)]
 pub fn show_sidebar(
     ui: &mut egui::Ui,
+    palette: &ThemePalette,
     active_view: &ActiveView,
     total_tracks: usize,
     queue_len: usize,
@@ -40,19 +42,19 @@ pub fn show_sidebar(
     ui.horizontal(|ui| {
         let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
         ui.painter()
-            .circle_filled(dot_rect.center(), 5.0, theme::ACCENT);
+            .circle_filled(dot_rect.center(), 5.0, palette.accent);
         ui.label(
             RichText::new("PULSO")
                 .size(18.0)
                 .strong()
-                .color(theme::TEXT_PRIMARY),
+                .color(palette.text_primary),
         );
-        ui.label(RichText::new("RUST").size(10.0).color(theme::ACCENT));
+        ui.label(RichText::new("RUST").size(10.0).color(palette.accent));
     });
     ui.label(
         RichText::new("Reproductor de música local")
             .size(11.5)
-            .color(theme::TEXT_MUTED),
+            .color(palette.text_muted),
     );
 
     ui.add_space(14.0);
@@ -62,14 +64,16 @@ pub fn show_sidebar(
         RichText::new("NAVEGACIÓN")
             .size(10.5)
             .strong()
-            .color(theme::TEXT_MUTED),
+            .color(palette.text_muted),
     );
     ui.add_space(4.0);
 
     if nav_item(
         ui,
+        palette,
         "Biblioteca",
         Some(total_tracks),
+        false,
         *active_view == ActiveView::Library,
     ) {
         actions.push(SidebarAction::SelectView(ActiveView::Library));
@@ -77,11 +81,24 @@ pub fn show_sidebar(
 
     if nav_item(
         ui,
+        palette,
         "Cola de reproducción",
         Some(queue_len),
+        false,
         *active_view == ActiveView::Queue,
     ) {
         actions.push(SidebarAction::SelectView(ActiveView::Queue));
+    }
+
+    if nav_item(
+        ui,
+        palette,
+        "Apariencia",
+        None,
+        true,
+        *active_view == ActiveView::Appearance,
+    ) {
+        actions.push(SidebarAction::SelectView(ActiveView::Appearance));
     }
 
     ui.add_space(14.0);
@@ -93,11 +110,10 @@ pub fn show_sidebar(
         RichText::new("PLAYLISTS")
             .size(10.5)
             .strong()
-            .color(theme::TEXT_MUTED),
+            .color(palette.text_muted),
     );
     ui.add_space(6.0);
 
-    // Input rápido para crear playlist
     ui.horizontal(|ui| {
         let input_w = (ui.available_width() - 36.0).max(80.0);
         let resp = ui.add_sized(
@@ -125,13 +141,13 @@ pub fn show_sidebar(
 
     egui::ScrollArea::vertical()
         .id_salt("sidebar_playlists_scroll")
-        .max_height(190.0)
+        .max_height(175.0)
         .show(ui, |ui| {
             if playlists.is_empty() {
                 ui.label(
                     RichText::new("Todavía no creaste playlists.")
                         .size(12.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(palette.text_muted),
                 );
             } else {
                 for (idx, pl) in playlists.iter().enumerate() {
@@ -139,14 +155,15 @@ pub fn show_sidebar(
                     ui.horizontal(|ui| {
                         let main_w = (ui.available_width() - 28.0).max(60.0);
                         ui.allocate_ui(egui::vec2(main_w, 32.0), |ui| {
-                            if nav_item(ui, &pl.name, Some(pl.tracks.len()), selected) {
+                            if nav_item(ui, palette, &pl.name, Some(pl.tracks.len()), false, selected)
+                            {
                                 actions.push(SidebarAction::SelectView(ActiveView::Playlist(idx)));
                             }
                         });
                         if ui
                             .add_sized(
                                 [22.0, 22.0],
-                                egui::Button::new(RichText::new("×").color(theme::TEXT_MUTED))
+                                egui::Button::new(RichText::new("×").color(palette.text_muted))
                                     .frame(false),
                             )
                             .on_hover_text("Eliminar playlist")
@@ -169,7 +186,7 @@ pub fn show_sidebar(
             RichText::new("CARPETAS")
                 .size(10.5)
                 .strong()
-                .color(theme::TEXT_MUTED),
+                .color(palette.text_muted),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let scan_label = if is_scanning {
@@ -194,7 +211,7 @@ pub fn show_sidebar(
     if ui
         .add_sized(
             [ui.available_width(), 30.0],
-            egui::Button::new(RichText::new("+ Agregar carpeta").color(theme::ACCENT)),
+            egui::Button::new(RichText::new("+ Agregar carpeta").color(palette.accent)),
         )
         .clicked()
     {
@@ -210,7 +227,7 @@ pub fn show_sidebar(
                 ui.label(
                     RichText::new("Sin carpetas agregadas.")
                         .size(12.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(palette.text_muted),
                 );
             } else {
                 for (idx, folder) in folders.iter().enumerate() {
@@ -231,7 +248,7 @@ pub fn show_sidebar(
                                     egui::Label::new(
                                         RichText::new(display_name)
                                             .size(12.0)
-                                            .color(theme::TEXT_SECONDARY),
+                                            .color(palette.text_secondary),
                                     )
                                     .truncate(),
                                 )
@@ -242,7 +259,7 @@ pub fn show_sidebar(
                         if ui
                             .add_sized(
                                 [20.0, 20.0],
-                                egui::Button::new(RichText::new("×").color(theme::TEXT_MUTED))
+                                egui::Button::new(RichText::new("×").color(palette.text_muted))
                                     .frame(false),
                             )
                             .on_hover_text("Quitar carpeta")
@@ -258,21 +275,28 @@ pub fn show_sidebar(
     actions
 }
 
-fn nav_item(ui: &mut egui::Ui, label: &str, count: Option<usize>, selected: bool) -> bool {
+fn nav_item(
+    ui: &mut egui::Ui,
+    palette: &ThemePalette,
+    label: &str,
+    count: Option<usize>,
+    accent_swatch: bool,
+    selected: bool,
+) -> bool {
     let desired_size = egui::vec2(ui.available_width(), 32.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
 
     if ui.is_rect_visible(rect) {
         let bg = if selected {
-            theme::ACCENT_SOFT
+            palette.accent_soft
         } else if response.hovered() {
-            theme::BG_SURFACE_HOVER
+            palette.bg_surface_hover
         } else {
             egui::Color32::TRANSPARENT
         };
 
         let border = if selected {
-            Stroke::new(1.0, theme::ACCENT)
+            Stroke::new(1.0, palette.accent)
         } else {
             Stroke::NONE
         };
@@ -286,16 +310,22 @@ fn nav_item(ui: &mut egui::Ui, label: &str, count: Option<usize>, selected: bool
         );
 
         let text_color = if selected || response.hovered() {
-            theme::TEXT_PRIMARY
+            palette.text_primary
         } else {
-            theme::TEXT_SECONDARY
+            palette.text_secondary
         };
 
-        // Recorta el texto de la etiqueta para que nunca pise el contador de la derecha.
-        let count_reserve = if count.is_some() { 38.0 } else { 10.0 };
+        let count_reserve = if count.is_some() || accent_swatch {
+            38.0
+        } else {
+            10.0
+        };
         let label_clip = egui::Rect::from_min_max(
             egui::pos2(rect.left() + 10.0, rect.top()),
-            egui::pos2((rect.right() - count_reserve).max(rect.left() + 10.0), rect.bottom()),
+            egui::pos2(
+                (rect.right() - count_reserve).max(rect.left() + 10.0),
+                rect.bottom(),
+            ),
         );
         ui.painter().with_clip_rect(label_clip).text(
             egui::pos2(rect.left() + 10.0, rect.center().y),
@@ -312,11 +342,15 @@ fn nav_item(ui: &mut egui::Ui, label: &str, count: Option<usize>, selected: bool
                 n.to_string(),
                 egui::FontId::proportional(11.5),
                 if selected {
-                    theme::ACCENT
+                    palette.accent
                 } else {
-                    theme::TEXT_MUTED
+                    palette.text_muted
                 },
             );
+        } else if accent_swatch {
+            // Pequeña muestra visual del tema activo
+            ui.painter()
+                .circle_filled(egui::pos2(rect.right() - 14.0, rect.center().y), 5.0, palette.accent);
         }
     }
 

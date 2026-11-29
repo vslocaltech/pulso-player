@@ -14,9 +14,11 @@ Descargá **`Pulso-Setup.exe`** desde la sección [Releases](https://github.com/
 - **Motor de audio en Rust puro (`rodio` + `symphonia`):** reproduce `MP3`, `FLAC`, `WAV`, `OGG`, `M4A`/`AAC`, con adelanto/retroceso preciso y respaldo `coarse_seek`.
 - **Biblioteca local (`walkdir` + `lofty`):**
   - Agregá una o varias carpetas de música y reescaneá en segundo plano sin congelar la interfaz.
-  - Extrae título, artista, álbum, duración, formato y carátulas (embebidas o `cover.jpg`/`folder.jpg` de la carpeta).
-  - Buscador instantáneo y soporte para arrastrar y soltar carpetas o archivos.
-- **Playlists personalizadas y cola de reproducción:** crear/borrar playlists, agregar sin duplicados, reproducir a continuación, reordenar (`↑`/`↓`), `Shuffle` real y repetición (`Sin repetir` / `Repetir todo` / `Repetir una`). Guardado atómico en JSON.
+  - Extrae título, artista, álbum, duración, formato y carátulas (embebidas o `cover.jpg`/`folder.jpg` de la carpeta) con carga asíncrona en caché.
+  - **Vistas personalizables:** modos *Lista* (con carátulas y overlay Play), *Compacta* y *Cuadrícula*, ordenamiento flexible, opciones de columnas y buscador instantáneo.
+  - Soporte para arrastrar y soltar carpetas, archivos de audio o temas `.json`.
+- **Playlists personalizadas y cola de reproducción:** crear/borrar playlists (con mosaico automático 2×2 de carátulas), agregar sin duplicados, reproducir a continuación, **reordenamiento por Drag & Drop** (`⋮⋮`) además de `↑`/`↓`, `Shuffle` real y repetición (`Sin repetir` / `Repetir todo` / `Repetir una`). Guardado atómico en JSON.
+- **Temas personalizables:** 7 temas integrados verificados con contraste WCAG (incluyendo *AMOLED Puro* y *Claro Minimal*), creador visual simple de 2 colores con vista previa en vivo, modo avanzado con medidor de contraste y auto-corrección, e importación/exportación en `.json`.
 - **Integración nativa con Windows (SMTC):** teclas multimedia globales del teclado (`Play/Pausa`, `Anterior`, `Siguiente`, `Detener`) y overlay nativo superior izquierdo con metadatos y carátula, incluso con la ventana minimizada.
 
 ## Compilar desde código fuente
@@ -51,6 +53,6 @@ cargo build --release
 - `src/media_controls.rs`: integración Windows SMTC (`souvlaki`).
 - `src/queue.rs`: cola de reproducción, shuffle y modos de repetición.
 - `src/storage.rs`: persistencia atómica en JSON.
-- `src/ui/`: interfaz nativa en `egui` (`theme`, `icons`, `sidebar`, `track_list`, `queue_view`, `player_bar`).
+- `src/ui/`: interfaz nativa en `egui` (`theme`, `appearance`, `covers`, `icons`, `sidebar`, `track_list`, `queue_view`, `player_bar`).
 - `installer/`: Setup Wizard y desinstalador gráfico nativo en Rust.
 - `scripts/build-setup.ps1`: script de compilación y empaquetado de `Pulso-Setup.exe`.

@@ -1,3 +1,5 @@
+pub mod appearance;
+pub mod covers;
 pub mod icons;
 pub mod player_bar;
 pub mod queue_view;
@@ -11,11 +13,14 @@ use crate::media_controls::{PlaybackState, SystemMediaControls};
 use crate::models::{AppConfig, Playlist, Track};
 use crate::queue::PlaybackQueue;
 use crate::storage;
+use crate::ui::appearance::{AppearanceAction, ThemeEditorState, show_appearance_view};
+use crate::ui::covers::CoverManager;
 use crate::ui::player_bar::{PlayerBarAction, show_player_bar};
 use crate::ui::queue_view::{QueueAction, show_queue_view};
 use crate::ui::sidebar::{ActiveView, SidebarAction, show_sidebar};
-use crate::ui::track_list::{TrackListAction, show_track_list};
-use eframe::egui::{self, TextureHandle, TextureOptions};
+use crate::ui::theme::ThemePalette;
+use crate::ui::track_list::{DragReorderState, TrackListAction, show_track_list};
+use eframe::egui;
 use souvlaki::{MediaControlEvent, SeekDirection};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +33,12 @@ pub struct MusicPlayerApp {
     audio: Option<AudioEngine>,
     media_controls: Option<SystemMediaControls>,
     queue: PlaybackQueue,
+
+    /// Temas integrados, temas personalizados (`themes/*.json`), tema activo y editor en vivo.
+    builtin_themes: Vec<ThemePalette>,
+    custom_themes: Vec<ThemePalette>,
+    active_theme: ThemePalette,
+    theme_editor: ThemeEditorState,
 
     /// Canciones descubiertas en las carpetas configuradas.
     library: Vec<Track>,
@@ -43,8 +54,11 @@ pub struct MusicPlayerApp {
     new_playlist_name: String,
     scrubbing_fraction: Option<f32>,
 
-    /// Caché de texturas de carátulas (clave = ruta del archivo).
-    cover_cache: HashMap<PathBuf, Option<TextureHandle>>,
+    /// Cargador asíncrono de carátulas en segundo plano para filas, grillas, collages y barra inferior.
+    covers: CoverManager,
+    /// Estado temporal de drag & drop para reordenar canciones en playlists y cola.
+    playlist_drag: Option<DragReorderState>,
+    queue_drag: Option<DragReorderState>,
 
     /// Canal para recibir resultados del escaneo en segundo plano.
     scan_rx: Option<Receiver<Vec<Track>>>,
@@ -53,9 +67,20 @@ pub struct MusicPlayerApp {
 
 impl MusicPlayerApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::apply_theme(&cc.egui_ctx);
-
         let config = storage::load_config();
+        let builtin_themes = theme::builtin_themes();
+        let custom_themes = storage::load_custom_themes();
+
+        let active_theme = builtin_themes
+            .iter()
+            .chain(custom_themes.iter())
+            .find(|t| t.id == config.theme_id)
+            .cloned()
+            .unwrap_or_else(ThemePalette::default_emerald);
+
+        theme::apply_theme(&cc.egui_ctx, &active_theme);
+
+        let theme_editor = ThemeEditorState::from_palette(&active_theme);
         let queue = PlaybackQueue::new(config.shuffle, config.repeat_mode);
 
         let mut status_message = None;
@@ -74,6 +99,10 @@ impl MusicPlayerApp {
             audio,
             media_controls,
             queue,
+            builtin_themes,
+            custom_themes,
+            active_theme,
+            theme_editor,
             library: Vec::new(),
             tracks_by_path: HashMap::new(),
             external_tracks: HashMap::new(),
@@ -82,7 +111,9 @@ impl MusicPlayerApp {
             search_query: String::new(),
             new_playlist_name: String::new(),
             scrubbing_fraction: None,
-            cover_cache: HashMap::new(),
+            covers: CoverManager::new(cc.egui_ctx.clone()),
+            playlist_drag: None,
+            queue_drag: None,
             scan_rx: None,
             status_message,
         };
@@ -94,12 +125,27 @@ impl MusicPlayerApp {
         app
     }
 
+    /// Devuelve el tema que debe renderizarse ahora (borrador en vista previa o tema activo).
+    fn current_palette(&self) -> ThemePalette {
+        if self.theme_editor.previewing {
+            self.theme_editor.draft.clone()
+        } else {
+            self.active_theme.clone()
+        }
+    }
+
+    fn apply_current_theme(&self, ctx: &egui::Context) {
+        let pal = self.current_palette();
+        theme::apply_theme(ctx, &pal);
+    }
+
     fn persist_config(&mut self) {
         if let Some(audio) = &self.audio {
             self.config.volume = audio.volume();
         }
         self.config.shuffle = self.queue.shuffle_enabled();
         self.config.repeat_mode = self.queue.repeat_mode();
+        self.config.theme_id = self.active_theme.id.clone();
 
         if let Err(err) = storage::save_config(&self.config) {
             self.status_message = Some(err);
@@ -156,8 +202,6 @@ impl MusicPlayerApp {
             })
     }
 
-    /// Garantiza que las rutas de una playlist que no estén en `library` pero sí existan en disco
-    /// tengan metadatos cacheados para mostrarse correctamente.
     fn ensure_playlist_external_tracks(&mut self, playlist_idx: usize) {
         let missing_paths: Vec<PathBuf> = self
             .config
@@ -323,21 +367,21 @@ impl MusicPlayerApp {
         self.seek_to(target);
     }
 
-    fn ensure_cover_loaded(&mut self, ctx: &egui::Context, path: &Path) -> Option<&TextureHandle> {
-        if !self.cover_cache.contains_key(path) {
-            if self.cover_cache.len() >= 64 {
-                self.cover_cache.clear();
-            }
-            let tex = library::load_cover_image(path, 256).map(|img| {
-                ctx.load_texture(
-                    format!("cover_{}", path.display()),
-                    img,
-                    TextureOptions::LINEAR,
-                )
-            });
-            self.cover_cache.insert(path.to_path_buf(), tex);
+    fn import_theme_from_path(&mut self, ctx: &egui::Context, path: &Path) {
+        match storage::read_theme_file(path) {
+            Ok(parsed) => match storage::save_custom_theme(&parsed) {
+                Ok(saved) => {
+                    self.custom_themes = storage::load_custom_themes();
+                    self.active_theme = saved.clone();
+                    self.theme_editor = ThemeEditorState::from_palette(&saved);
+                    self.apply_current_theme(ctx);
+                    self.persist_config();
+                    self.status_message = None;
+                }
+                Err(err) => self.status_message = Some(err),
+            },
+            Err(err) => self.status_message = Some(err),
         }
-        self.cover_cache.get(path).and_then(Option::as_ref)
     }
 
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
@@ -355,6 +399,7 @@ impl MusicPlayerApp {
 
         let mut added_folder = false;
         let mut single_audio_files = Vec::new();
+        let mut dropped_theme_json = None;
 
         for path in dropped {
             if path.is_dir() {
@@ -364,7 +409,17 @@ impl MusicPlayerApp {
                 }
             } else if library::is_audio_file(&path) {
                 single_audio_files.push(path);
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            {
+                dropped_theme_json = Some(path);
             }
+        }
+
+        if let Some(theme_path) = dropped_theme_json {
+            self.import_theme_from_path(ctx, &theme_path);
         }
 
         if added_folder {
@@ -509,6 +564,14 @@ impl MusicPlayerApp {
                 SidebarAction::SelectView(view) => {
                     if self.active_view != view {
                         self.search_query.clear();
+                        self.playlist_drag = None;
+                        self.queue_drag = None;
+                        // Si salimos de Apariencia con una vista previa sin guardar, restauramos el tema activo.
+                        if self.active_view == ActiveView::Appearance && self.theme_editor.previewing
+                        {
+                            self.theme_editor.previewing = false;
+                            self.apply_current_theme(ctx);
+                        }
                         self.active_view = view;
                     }
                 }
@@ -607,6 +670,38 @@ impl MusicPlayerApp {
                         self.persist_config();
                     }
                 }
+                TrackListAction::ReorderPlaylistTrack {
+                    playlist_idx,
+                    from,
+                    to,
+                } => {
+                    if from != to
+                        && let Some(pl) = self.config.playlists.get_mut(playlist_idx)
+                    {
+                        let valid_indices: Vec<usize> = pl
+                            .tracks
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, p)| {
+                                self.tracks_by_path.contains_key(*p)
+                                    || self.external_tracks.contains_key(*p)
+                            })
+                            .map(|(i, _)| i)
+                            .collect();
+
+                        if let (Some(&real_from), Some(&real_to)) =
+                            (valid_indices.get(from), valid_indices.get(to))
+                        {
+                            let item = pl.tracks.remove(real_from);
+                            let insert_pos = real_to.min(pl.tracks.len());
+                            pl.tracks.insert(insert_pos, item);
+                            self.persist_config();
+                        }
+                    }
+                }
+                TrackListAction::ViewSettingsChanged => {
+                    self.persist_config();
+                }
                 TrackListAction::AddFolder => {
                     self.pick_and_add_folder(ctx);
                 }
@@ -622,15 +717,8 @@ impl MusicPlayerApp {
                         self.play_path(&path);
                     }
                 }
-                QueueAction::MoveUp(pos) => {
-                    if pos > 0 {
-                        self.queue.move_item(pos, pos - 1);
-                    }
-                }
-                QueueAction::MoveDown(pos) => {
-                    if pos + 1 < self.queue.len() {
-                        self.queue.move_item(pos, pos + 1);
-                    }
+                QueueAction::MoveItem { from, to } => {
+                    self.queue.move_item(from, to);
                 }
                 QueueAction::Remove(pos) => {
                     let removed_current = self.queue.remove_at_order_pos(pos);
@@ -681,11 +769,92 @@ impl MusicPlayerApp {
             }
         }
     }
+
+    fn handle_appearance_actions(&mut self, ctx: &egui::Context, actions: Vec<AppearanceAction>) {
+        for action in actions {
+            match action {
+                AppearanceAction::SelectTheme(id) => {
+                    if let Some(found) = self
+                        .builtin_themes
+                        .iter()
+                        .chain(self.custom_themes.iter())
+                        .find(|t| t.id == id)
+                        .cloned()
+                    {
+                        self.active_theme = found.clone();
+                        self.theme_editor = ThemeEditorState::from_palette(&found);
+                        self.apply_current_theme(ctx);
+                        self.persist_config();
+                    }
+                }
+                AppearanceAction::PreviewChanged => {
+                    self.apply_current_theme(ctx);
+                }
+                AppearanceAction::CancelPreview => {
+                    self.theme_editor = ThemeEditorState::from_palette(&self.active_theme);
+                    self.apply_current_theme(ctx);
+                }
+                AppearanceAction::SaveDraftTheme(draft) => {
+                    match storage::save_custom_theme(&draft) {
+                        Ok(saved) => {
+                            self.custom_themes = storage::load_custom_themes();
+                            self.active_theme = saved.clone();
+                            self.theme_editor = ThemeEditorState::from_palette(&saved);
+                            self.apply_current_theme(ctx);
+                            self.persist_config();
+                            self.status_message = None;
+                        }
+                        Err(err) => self.status_message = Some(err),
+                    }
+                }
+                AppearanceAction::DeleteCustomTheme(id) => {
+                    if let Err(err) = storage::delete_custom_theme(&id) {
+                        self.status_message = Some(err);
+                    } else {
+                        self.custom_themes = storage::load_custom_themes();
+                        if self.active_theme.id == id {
+                            self.active_theme = ThemePalette::default_emerald();
+                            self.theme_editor = ThemeEditorState::from_palette(&self.active_theme);
+                            self.apply_current_theme(ctx);
+                            self.persist_config();
+                        }
+                    }
+                }
+                AppearanceAction::ImportThemeJson => {
+                    if let Some(file) = rfd::FileDialog::new()
+                        .set_title("Importar tema (.json)")
+                        .add_filter("Tema de Pulso (JSON)", &["json"])
+                        .pick_file()
+                    {
+                        self.import_theme_from_path(ctx, &file);
+                    }
+                }
+                AppearanceAction::ExportCurrentTheme => {
+                    let current = self.current_palette();
+                    let default_file = format!("{}.json", storage::slugify(&current.name));
+                    if let Some(dest) = rfd::FileDialog::new()
+                        .set_title("Exportar tema como JSON")
+                        .set_file_name(&default_file)
+                        .add_filter("Tema de Pulso (JSON)", &["json"])
+                        .save_file()
+                        && let Err(err) = storage::export_theme_to_path(&current, &dest)
+                    {
+                        self.status_message = Some(err);
+                    }
+                }
+                AppearanceAction::OpenThemesFolder => {
+                    let dir = storage::themes_dir();
+                    #[cfg(target_os = "windows")]
+                    {
+                        let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl eframe::App for MusicPlayerApp {
-    /// Se ejecuta antes de `ui` y también cuando la ventana está minimizada/oculta,
-    /// asegurando que las teclas multimedia y el avance automático funcionen siempre en segundo plano.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_background_scan();
         self.poll_media_controls();
@@ -711,7 +880,6 @@ impl eframe::App for MusicPlayerApp {
         let is_playing = state == PlaybackState::Playing;
         let is_scanning = self.scan_rx.is_some();
 
-        // Repintado suave mientras reproduce o escanea (0% CPU en reposo).
         if is_playing || is_scanning {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -720,21 +888,26 @@ impl eframe::App for MusicPlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        // 1. Eventos interactivos de ventana: drag & drop y atajos de teclado locales
+        self.covers.poll(&ctx);
         self.handle_dropped_files(&ctx);
         self.handle_keyboard_shortcuts(&ctx);
 
+        if self.covers.has_pending() {
+            ctx.request_repaint_after(Duration::from_millis(40));
+        }
+
+        let palette = self.current_palette();
         let is_playing = self.audio.as_ref().is_some_and(AudioEngine::is_playing);
         let is_scanning = self.scan_rx.is_some();
 
-        // 2. Barra inferior del reproductor (siempre visible)
+        // 1. Barra inferior del reproductor (siempre visible)
         let current_path_owned = self
             .audio
             .as_ref()
             .and_then(|a| a.current_path().map(Path::to_path_buf));
 
         if let Some(ref path) = current_path_owned {
-            let _ = self.ensure_cover_loaded(&ctx, path);
+            let _ = self.covers.get_or_request(path);
         }
 
         let player_actions = egui::Panel::bottom("player_bar")
@@ -743,8 +916,8 @@ impl eframe::App for MusicPlayerApp {
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::BG_PLAYER_BAR)
-                    .stroke(egui::Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .fill(palette.bg_player_bar)
+                    .stroke(egui::Stroke::new(1.0, palette.border_subtle))
                     .inner_margin(egui::Margin::symmetric(16, 10)),
             )
             .show(ui, |ui| {
@@ -754,8 +927,7 @@ impl eframe::App for MusicPlayerApp {
                     .cloned();
                 let cover_tex = current_path_owned
                     .as_ref()
-                    .and_then(|p| self.cover_cache.get(p))
-                    .and_then(Option::as_ref)
+                    .and_then(|p| self.covers.get_cached(p))
                     .cloned();
 
                 let (pos, dur, vol, muted) = if let Some(audio) = &self.audio {
@@ -771,6 +943,7 @@ impl eframe::App for MusicPlayerApp {
 
                 show_player_bar(
                     ui,
+                    &palette,
                     current_track.as_ref(),
                     cover_tex.as_ref(),
                     is_playing,
@@ -787,7 +960,7 @@ impl eframe::App for MusicPlayerApp {
 
         self.handle_player_bar_actions(player_actions);
 
-        // 3. Barra lateral izquierda
+        // 2. Barra lateral izquierda
         let sidebar_actions = egui::Panel::left("sidebar")
             .default_size(240.0)
             .min_size(200.0)
@@ -795,12 +968,13 @@ impl eframe::App for MusicPlayerApp {
             .resizable(true)
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::BG_SIDEBAR)
+                    .fill(palette.bg_sidebar)
                     .inner_margin(egui::Margin::symmetric(14, 12)),
             )
             .show(ui, |ui| {
                 show_sidebar(
                     ui,
+                    &palette,
                     &self.active_view,
                     self.library.len(),
                     self.queue.len(),
@@ -814,14 +988,15 @@ impl eframe::App for MusicPlayerApp {
 
         self.handle_sidebar_actions(&ctx, sidebar_actions);
 
-        // 4. Panel central (Biblioteca, Playlist o Cola)
+        // 3. Panel central
         let mut pending_track_actions = Vec::new();
         let mut pending_queue_actions = Vec::new();
+        let mut pending_appearance_actions = Vec::new();
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::BG_CANVAS)
+                    .fill(palette.bg_canvas)
                     .inner_margin(egui::Margin::symmetric(20, 14)),
             )
             .show(ui, |ui| {
@@ -829,13 +1004,15 @@ impl eframe::App for MusicPlayerApp {
                     let msg_clone = msg.clone();
                     let mut dismiss = false;
                     egui::Frame::NONE
-                        .fill(theme::DANGER_SOFT)
-                        .stroke(egui::Stroke::new(1.0, theme::DANGER))
+                        .fill(palette.danger_soft)
+                        .stroke(egui::Stroke::new(1.0, palette.danger))
                         .corner_radius(egui::CornerRadius::same(8))
                         .inner_margin(egui::Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(msg_clone).color(theme::TEXT_PRIMARY));
+                                ui.label(
+                                    egui::RichText::new(msg_clone).color(palette.text_primary),
+                                );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -863,6 +1040,7 @@ impl eframe::App for MusicPlayerApp {
                         let refs: Vec<&Track> = self.library.iter().collect();
                         pending_track_actions = show_track_list(
                             ui,
+                            &palette,
                             "Biblioteca",
                             &refs,
                             None,
@@ -871,6 +1049,9 @@ impl eframe::App for MusicPlayerApp {
                             is_playing,
                             &mut self.search_query,
                             is_scanning,
+                            &mut self.config.view_settings,
+                            &mut self.covers,
+                            &mut self.playlist_drag,
                         );
                     }
                     ActiveView::Playlist(p_idx) => {
@@ -889,6 +1070,7 @@ impl eframe::App for MusicPlayerApp {
 
                             pending_track_actions = show_track_list(
                                 ui,
+                                &palette,
                                 &pl_name,
                                 &refs,
                                 Some(p_idx),
@@ -897,6 +1079,9 @@ impl eframe::App for MusicPlayerApp {
                                 is_playing,
                                 &mut self.search_query,
                                 is_scanning,
+                                &mut self.config.view_settings,
+                                &mut self.covers,
+                                &mut self.playlist_drag,
                             );
                         } else {
                             self.active_view = ActiveView::Library;
@@ -905,11 +1090,23 @@ impl eframe::App for MusicPlayerApp {
                     ActiveView::Queue => {
                         pending_queue_actions = show_queue_view(
                             ui,
+                            &palette,
                             &self.queue,
                             &self.tracks_by_path,
                             &self.library,
                             &self.external_tracks,
+                            &mut self.covers,
+                            &mut self.queue_drag,
                             is_playing,
+                        );
+                    }
+                    ActiveView::Appearance => {
+                        pending_appearance_actions = show_appearance_view(
+                            ui,
+                            &palette,
+                            &self.builtin_themes,
+                            &self.custom_themes,
+                            &mut self.theme_editor,
                         );
                     }
                 }
@@ -917,6 +1114,7 @@ impl eframe::App for MusicPlayerApp {
 
         self.handle_track_list_actions(&ctx, pending_track_actions);
         self.handle_queue_actions(pending_queue_actions);
+        self.handle_appearance_actions(&ctx, pending_appearance_actions);
     }
 
     fn on_exit(&mut self) {

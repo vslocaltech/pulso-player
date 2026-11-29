@@ -1,4 +1,4 @@
-use crate::ui::theme;
+use crate::ui::theme::ThemePalette;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2};
 
 /// Íconos vectoriales pintados con `egui::Painter` para verse siempre nítidos en Windows
@@ -20,6 +20,7 @@ pub enum Icon {
 /// Botón circular o plano con ícono vectorial.
 pub fn icon_button(
     ui: &mut egui::Ui,
+    palette: &ThemePalette,
     icon: Icon,
     size: Vec2,
     icon_color: Color32,
@@ -33,17 +34,17 @@ pub fn icon_button(
 
         if let Some(fill) = bg_fill {
             let actual_fill = if response.hovered() {
-                theme::ACCENT_HOVER
+                palette.accent_hover
             } else {
                 fill
             };
             painter.circle_filled(rect.center(), rect.width().min(rect.height()) * 0.5, actual_fill);
         } else if response.hovered() {
-            painter.rect_filled(rect, CornerRadius::same(8), theme::BG_SURFACE_HOVER);
+            painter.rect_filled(rect, CornerRadius::same(8), palette.bg_surface_hover);
         }
 
-        let draw_color = if bg_fill.is_none() && response.hovered() && icon_color == theme::TEXT_MUTED {
-            theme::TEXT_PRIMARY
+        let draw_color = if bg_fill.is_none() && response.hovered() && icon_color == palette.text_muted {
+            palette.text_primary
         } else {
             icon_color
         };

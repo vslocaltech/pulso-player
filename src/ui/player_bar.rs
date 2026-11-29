@@ -1,6 +1,6 @@
 use crate::models::{RepeatMode, Track, format_duration};
 use crate::ui::icons::{Icon, icon_button};
-use crate::ui::theme;
+use crate::ui::theme::{self, ThemePalette};
 use eframe::egui::{self, Align, CornerRadius, Layout, RichText, Stroke, TextureHandle};
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ pub enum PlayerBarAction {
 #[allow(clippy::too_many_arguments)]
 pub fn show_player_bar(
     ui: &mut egui::Ui,
+    palette: &ThemePalette,
     current_track: Option<&Track>,
     cover_texture: Option<&TextureHandle>,
     is_playing: bool,
@@ -34,8 +35,6 @@ pub fn show_player_bar(
     let total_w = ui.available_width();
     let bar_h = 68.0;
 
-    // Reservamos toda la barra de una vez y dividimos en 3 zonas con coordenadas fijas.
-    // Así los controles centrales y la barra de progreso JAMÁS se mueven según el largo del título.
     let (bar_rect, _) = ui.allocate_exact_size(egui::vec2(total_w, bar_h), egui::Sense::hover());
 
     let side_w = (total_w * 0.26).clamp(180.0, 290.0);
@@ -49,22 +48,28 @@ pub fn show_player_bar(
     );
     let center_rect = egui::Rect::from_min_max(
         egui::pos2(left_rect.right() + 12.0, bar_rect.top()),
-        egui::pos2((right_rect.left() - 12.0).max(left_rect.right() + 12.0), bar_rect.max.y),
+        egui::pos2(
+            (right_rect.left() - 12.0).max(left_rect.right() + 12.0),
+            bar_rect.max.y,
+        ),
     );
     let center_w = center_rect.width().max(200.0);
 
-    // 1. IZQUIERDA (fija): Carátula + título + artista (recortado dentro de `left_rect`)
+    // 1. IZQUIERDA (fija): Carátula + título + artista
     let mut left_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(left_rect)
             .layout(Layout::left_to_right(Align::Center)),
     );
     left_ui.set_clip_rect(left_rect.intersect(ui.clip_rect()));
-    draw_cover_art(&mut left_ui, cover_texture, 56.0);
+    draw_cover_art(&mut left_ui, palette, cover_texture, 56.0);
     left_ui.add_space(6.0);
 
     let text_rect = egui::Rect::from_min_max(
-        egui::pos2((left_rect.left() + 66.0).min(left_rect.right()), left_rect.top() + 8.0),
+        egui::pos2(
+            (left_rect.left() + 66.0).min(left_rect.right()),
+            left_rect.top() + 8.0,
+        ),
         egui::pos2(left_rect.right(), left_rect.bottom() - 4.0),
     );
     let mut text_ui = left_ui.new_child(
@@ -79,7 +84,7 @@ pub fn show_player_bar(
                 RichText::new(&track.title)
                     .size(14.0)
                     .strong()
-                    .color(theme::TEXT_PRIMARY),
+                    .color(palette.text_primary),
             )
             .truncate()
             .selectable(false),
@@ -88,7 +93,7 @@ pub fn show_player_bar(
             egui::Label::new(
                 RichText::new(&track.artist)
                     .size(12.0)
-                    .color(theme::TEXT_SECONDARY),
+                    .color(palette.text_secondary),
             )
             .truncate()
             .selectable(false),
@@ -96,43 +101,42 @@ pub fn show_player_bar(
         text_ui.label(
             RichText::new(&track.format)
                 .size(10.0)
-                .color(theme::ACCENT),
+                .color(palette.accent),
         );
     } else {
         text_ui.label(
             RichText::new("Sin reproducción")
                 .size(13.5)
-                .color(theme::TEXT_MUTED),
+                .color(palette.text_muted),
         );
         text_ui.label(
             RichText::new("Elegí una canción para empezar")
                 .size(11.5)
-                .color(theme::TEXT_MUTED),
+                .color(palette.text_muted),
         );
     }
 
-    // 2. CENTRO (siempre exactamente centrado en la ventana): Controles + barra de progreso
+    // 2. CENTRO (siempre centrado en la ventana): Controles + barra de progreso
     let mut center_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(center_rect)
             .layout(Layout::top_down(Align::Center)),
     );
 
-    // Controles centrados con ancho exacto (5 botones + 4 espacios de 8px = 196px)
     let controls_w = 32.0 + 32.0 + 36.0 + 32.0 + 32.0 + 4.0 * 8.0;
     center_ui.allocate_ui_with_layout(
         egui::vec2(controls_w, 38.0),
         Layout::left_to_right(Align::Center),
         |ui| {
-            // Shuffle
             if icon_button(
                 ui,
+                palette,
                 Icon::Shuffle,
                 egui::vec2(32.0, 32.0),
                 if shuffle {
-                    theme::ACCENT
+                    palette.accent
                 } else {
-                    theme::TEXT_MUTED
+                    palette.text_muted
                 },
                 None,
                 if shuffle {
@@ -146,12 +150,12 @@ pub fn show_player_bar(
                 actions.push(PlayerBarAction::ToggleShuffle);
             }
 
-            // Anterior
             if icon_button(
                 ui,
+                palette,
                 Icon::Prev,
                 egui::vec2(32.0, 32.0),
-                theme::TEXT_PRIMARY,
+                palette.text_primary,
                 None,
                 "Anterior (Ctrl+Izq)",
             )
@@ -160,13 +164,13 @@ pub fn show_player_bar(
                 actions.push(PlayerBarAction::Previous);
             }
 
-            // Play / Pausa (botón circular destacado)
             if icon_button(
                 ui,
+                palette,
                 if is_playing { Icon::Pause } else { Icon::Play },
                 egui::vec2(36.0, 36.0),
-                theme::BG_CANVAS,
-                Some(theme::ACCENT),
+                palette.text_on_accent,
+                Some(palette.accent),
                 "Reproducir / Pausar (Espacio)",
             )
             .clicked()
@@ -174,12 +178,12 @@ pub fn show_player_bar(
                 actions.push(PlayerBarAction::TogglePlayPause);
             }
 
-            // Siguiente
             if icon_button(
                 ui,
+                palette,
                 Icon::Next,
                 egui::vec2(32.0, 32.0),
-                theme::TEXT_PRIMARY,
+                palette.text_primary,
                 None,
                 "Siguiente (Ctrl+Der)",
             )
@@ -188,14 +192,14 @@ pub fn show_player_bar(
                 actions.push(PlayerBarAction::Next);
             }
 
-            // Repetir
             let (rep_icon, rep_color) = match repeat_mode {
-                RepeatMode::Off => (Icon::Repeat, theme::TEXT_MUTED),
-                RepeatMode::All => (Icon::Repeat, theme::ACCENT),
-                RepeatMode::One => (Icon::RepeatOne, theme::ACCENT),
+                RepeatMode::Off => (Icon::Repeat, palette.text_muted),
+                RepeatMode::All => (Icon::Repeat, palette.accent),
+                RepeatMode::One => (Icon::RepeatOne, palette.accent),
             };
             if icon_button(
                 ui,
+                palette,
                 rep_icon,
                 egui::vec2(32.0, 32.0),
                 rep_color,
@@ -211,7 +215,6 @@ pub fn show_player_bar(
 
     center_ui.add_space(2.0);
 
-    // Barra de progreso + tiempos (sin tartamudear al arrastrar)
     let dur_secs = duration.as_secs_f64();
     let live_pos_secs = if dur_secs > 0.0 {
         position.as_secs_f64().min(dur_secs)
@@ -242,13 +245,13 @@ pub fn show_player_bar(
                 egui::Label::new(
                     RichText::new(format_duration(display_pos_secs))
                         .size(11.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(palette.text_muted),
                 ),
             );
 
             let bar_w = (progress_row_w - 102.0).max(80.0);
             let can_seek = current_track.is_some() && dur_secs > 0.0;
-            let slider = theme::custom_slider(ui, bar_w, display_progress, can_seek);
+            let slider = theme::custom_slider(ui, palette, bar_w, display_progress, can_seek);
 
             if slider.dragging {
                 if let Some(frac) = slider.value {
@@ -269,7 +272,7 @@ pub fn show_player_bar(
                 egui::Label::new(
                     RichText::new(format_duration(dur_secs))
                         .size(11.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(palette.text_muted),
                 ),
             );
         },
@@ -287,19 +290,18 @@ pub fn show_player_bar(
         egui::Label::new(
             RichText::new(format!("{:>3}%", (effective * 100.0).round() as u32))
                 .size(11.0)
-                .color(theme::TEXT_MUTED),
+                .color(palette.text_muted),
         ),
     );
 
     let slider_w = (side_w - 86.0).clamp(60.0, 110.0);
-    let vol_slider = theme::custom_slider(&mut right_ui, slider_w, effective, true);
+    let vol_slider = theme::custom_slider(&mut right_ui, palette, slider_w, effective, true);
     if let Some(v) = vol_slider.value {
         actions.push(PlayerBarAction::SetVolume {
             volume: v,
             persist: vol_slider.committed,
         });
     } else if vol_slider.committed {
-        // Si el usuario soltó el arrastre fuera del deslizador, igual persistimos el volumen final.
         actions.push(PlayerBarAction::SetVolume {
             volume,
             persist: true,
@@ -315,12 +317,13 @@ pub fn show_player_bar(
     };
     if icon_button(
         &mut right_ui,
+        palette,
         vol_icon,
         egui::vec2(28.0, 28.0),
         if muted {
-            theme::TEXT_MUTED
+            palette.text_muted
         } else {
-            theme::TEXT_PRIMARY
+            palette.text_primary
         },
         None,
         "Silenciar (M)",
@@ -333,7 +336,12 @@ pub fn show_player_bar(
     actions
 }
 
-fn draw_cover_art(ui: &mut egui::Ui, texture: Option<&TextureHandle>, size: f32) {
+fn draw_cover_art(
+    ui: &mut egui::Ui,
+    palette: &ThemePalette,
+    texture: Option<&TextureHandle>,
+    size: f32,
+) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     let rounding = CornerRadius::same(8);
 
@@ -344,21 +352,23 @@ fn draw_cover_art(ui: &mut egui::Ui, texture: Option<&TextureHandle>, size: f32)
         ui.painter().rect_stroke(
             rect,
             rounding,
-            Stroke::new(1.0, theme::BORDER_SUBTLE),
+            Stroke::new(1.0, palette.border_subtle),
             egui::StrokeKind::Inside,
         );
     } else {
-        // Placeholder minimalista estilo vinilo cuando la canción no trae carátula
         ui.painter().rect(
             rect,
             rounding,
-            theme::BG_SURFACE,
-            Stroke::new(1.0, theme::BORDER_SUBTLE),
+            palette.bg_surface,
+            Stroke::new(1.0, palette.border_subtle),
             egui::StrokeKind::Inside,
         );
+        ui.painter().circle_stroke(
+            rect.center(),
+            size * 0.30,
+            Stroke::new(2.0, palette.text_muted),
+        );
         ui.painter()
-            .circle_stroke(rect.center(), size * 0.30, Stroke::new(2.0, theme::TEXT_MUTED));
-        ui.painter()
-            .circle_filled(rect.center(), size * 0.09, theme::ACCENT);
+            .circle_filled(rect.center(), size * 0.09, palette.accent);
     }
 }
